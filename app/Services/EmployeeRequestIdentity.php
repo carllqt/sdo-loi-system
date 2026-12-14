@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\LoiRequest;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -36,7 +37,7 @@ class EmployeeRequestIdentity
     public function exclusively(callable $callback, string $errorField = 'sync'): mixed
     {
         // Manual entry and Sheet imports share one lock on this local installation.
-        $lock = Cache::store('file')->lock('employee-request-creation', 600);
+        $lock = $this->fileLocks()->lock('employee-request-creation', 600);
         if (!$lock->get()) {
             throw ValidationException::withMessages([$errorField => 'Another request is being saved. Please try again shortly.']);
         }
@@ -45,5 +46,13 @@ class EmployeeRequestIdentity
         } finally {
             $lock->release();
         }
+    }
+
+    /** The file cache store supports locks; typed so editors know `lock()` exists. */
+    private function fileLocks(): LockProvider
+    {
+        /** @var LockProvider $store */
+        $store = Cache::store('file')->getStore();
+        return $store;
     }
 }
