@@ -31,8 +31,8 @@ class RequestedEntryTest extends TestCase
     private function rows(): array
     {
         return [
-            ['Timestamp', 'First Name: eg. (Juan)', 'Middle Initial: eg. (D.)', 'Last Name eg. (Dela Cruz)', 'School ', 'Position : (Teacher I)'],
-            ['10/21/2026 09:15:00', 'Juan', 'D.', 'Dela Cruz', 'Example School', 'Teacher I'],
+            ['Timestamp', 'First Name: eg. (Juan)', 'Middle Initial: eg. (D.)', 'Last Name eg. (Dela Cruz)', 'School ', 'Position : (Teacher I)', 'Gender'],
+            ['10/21/2026 09:15:00', 'Juan', 'D.', 'Dela Cruz', 'Example School', 'Teacher I', 'Male'],
         ];
     }
 
@@ -49,7 +49,7 @@ class RequestedEntryTest extends TestCase
         Position::factory()->create(['name' => 'Teacher I']);
         Schools::factory()->create(['code' => '123456', 'name' => 'Example School']);
         $this->actingAs(User::factory()->create())->post(route('requests.store'), [
-            'first_name' => 'Juan', 'last_name' => 'Dela Cruz',
+            'first_name' => 'Juan', 'last_name' => 'Dela Cruz', 'gender' => 'Male',
             'position' => 'Teacher I', 'school' => 'Example School',
             'request_date' => '2026-10-21', 'status' => 'Completed',
             'google_source_key' => 'injected',
@@ -58,6 +58,7 @@ class RequestedEntryTest extends TestCase
             'first_name' => 'Juan', 'middle_name' => '', 'email' => '',
             'status' => 'Pending', 'google_source_key' => null,
         ]);
+        $this->assertNotNull(LoiRequest::firstOrFail()->submitted_at);
     }
 
     public function test_invalid_manual_entry_is_rejected(): void
@@ -122,14 +123,15 @@ class RequestedEntryTest extends TestCase
     {
         config(['google-sheets.sheet_id' => '']);
         Http::fake(['docs.google.com/*' => Http::response(
-            "Timestamp,First Name,Middle Initial,Last Name,School,Position,Email Address\r\n10/21/2026 09:15:00,Juan,D.,Dela Cruz,\"School, Annex\",Teacher I,juan@example.com\r\n",
+            "Timestamp,First Name,Middle Initial,Last Name,School,Position,Email Address,Gender\r\n10/21/2026 09:15:00,Juan,D.,Dela Cruz,\"School, Annex\",Teacher I,juan@example.com,Male\r\n",
             200, ['Content-Type' => 'text/csv; charset=utf-8']
         )]);
         $this->actingAs(User::factory()->create())->post(route('requests.syncGoogleSheet'))
             ->assertSessionHasNoErrors()->assertSessionHas('google_sync_result.imported', 1)
             ->assertRedirect(route('requests.requested'));
         $this->assertDatabaseHas('loi_requests', ['school' => 'School, Annex', 'email' => 'juan@example.com']);
-        Http::assertSentCount(1);
+        // CSV export plus the date-value lookup.
+        Http::assertSentCount(2);
         Http::assertSent(fn ($request) => !str_contains($request->url(), 'gid='));
     }
 
@@ -169,7 +171,7 @@ class RequestedEntryTest extends TestCase
     public function test_seeder_and_sync_share_duplicate_tracking_without_resetting_status(): void
     {
         Http::fake(['docs.google.com/*' => Http::response(
-            "Timestamp,First Name,Middle Initial,Last Name,School,Position\n10/21/2026 09:15:00,Juan,D.,Dela Cruz,Example School,Teacher I\n",
+            "Timestamp,First Name,Middle Initial,Last Name,School,Position,Gender\n10/21/2026 09:15:00,Juan,D.,Dela Cruz,Example School,Teacher I,Male\n",
             200, ['Content-Type' => 'text/csv']
         )]);
         $this->seed(\Database\Seeders\LoiRequestSeeder::class);
@@ -187,7 +189,7 @@ class RequestedEntryTest extends TestCase
     {
         config(['google-sheets.date_format' => 'd/m/Y']);
         Http::fake(['docs.google.com/*' => Http::response(
-            "Timestamp,First Name: eg. (Juan),Middle Initial: eg. (D.),Last Name eg. (Dela Cruz),School ,Position : (Teacher I),Email\n21/10/2026 14:56:01,4wrwerwe,rwerwer,werwe,INHS,rwerwe,\n21/10/2026 15:04:11,Crizel Joy,A.,Simon,INHS,Principal IV,employee@example.com\n",
+            "Timestamp,First Name: eg. (Juan),Middle Initial: eg. (D.),Last Name eg. (Dela Cruz),School ,Position : (Teacher I),Email,Gender\n21/10/2026 14:56:01,4wrwerwe,rwerwer,werwe,INHS,rwerwe,,Male\n21/10/2026 15:04:11,Crizel Joy,A.,Simon,INHS,Principal IV,employee@example.com,Female\n",
             200, ['Content-Type' => 'text/csv']
         )]);
         $this->seed(\Database\Seeders\LoiRequestSeeder::class);
@@ -240,5 +242,84 @@ class RequestedEntryTest extends TestCase
         $rows[1][2] = '';
         $rows[1][3] = "D’Angelo O'Neil";
         $this->assertSame(1, app(GoogleSheetRequestImporter::class)->import($rows)['imported']);
+    }
+
+    public function test_public_sync_uses_sheet_date_values_instead_of_display_locale(): void
+    {
+        // Configured day-first, but the Sheet displays month-first: 05/10 must still be 10 May.
+        config(['google-sheets.date_format' => 'd/m/Y']);
+        Http::fake([
+            'docs.google.com/spreadsheets/d/test-sheet/gviz/*' => Http::response(
+                "/*O_o*/\ngoogle.visualization.Query.setResponse(".json_encode(['table' => [
+                    'cols' => [['label' => 'Timestamp', 'type' => 'datetime']],
+                    'rows' => [['c' => [['v' => 'Date(2026,4,10,23,16,14)', 'f' => '05/10/2026 23:16:14']]]],
+                ]]).');'
+            ),
+            'docs.google.com/*' => Http::response(
+                "Timestamp,First Name,Middle Initial,Last Name,School,Position,Gender\n05/10/2026 23:16:14,Juan,D.,Dela Cruz,Example School,Teacher I,Male\n",
+                200, ['Content-Type' => 'text/csv']
+            ),
+        ]);
+        $this->actingAs(User::factory()->create())->post(route('requests.syncGoogleSheet'))
+            ->assertSessionHasNoErrors()->assertSessionHas('google_sync_result.imported', 1);
+        $request = LoiRequest::firstOrFail();
+        $this->assertSame('2026-05-10', $request->request_date->format('Y-m-d'));
+        $this->assertSame('2026-05-10 23:16:14', $request->submitted_at->format('Y-m-d H:i:s'));
+    }
+
+    private function pendingRequest(array $attributes = []): LoiRequest
+    {
+        return LoiRequest::create([
+            'first_name' => 'Juan', 'middle_name' => 'D.', 'last_name' => 'Dela Cruz', 'gender' => 'Male',
+            'position' => 'Teacher I', 'school' => 'INHS', 'email' => 'juan@example.com',
+            'status' => 'Pending', 'request_date' => '2026-10-21', 'submitted_at' => '2026-10-21 09:15:00',
+            'google_source_key' => 'source-key', ...$attributes,
+        ]);
+    }
+
+    private function editPayload(array $overrides = []): array
+    {
+        return [
+            'first_name' => 'Juan', 'middle_name' => 'D.', 'last_name' => 'Dela Cruz', 'gender' => 'Male',
+            'position' => 'Teacher I', 'school' => 'INHS', 'email' => 'juan.delacruz@deped.gov.ph',
+            'request_date' => '2026-10-22', ...$overrides,
+        ];
+    }
+
+    public function test_pending_request_can_be_edited_without_changing_workflow_fields(): void
+    {
+        Position::factory()->create(['name' => 'Teacher I']);
+        $request = $this->pendingRequest();
+
+        $this->actingAs(User::factory()->create())
+            ->patch(route('requests.update', $request), $this->editPayload(['status' => 'Completed', 'google_source_key' => 'injected']))
+            ->assertSessionHasNoErrors();
+
+        $request->refresh();
+        $this->assertSame('juan.delacruz@deped.gov.ph', $request->email);
+        $this->assertSame('2026-10-22', $request->request_date->format('Y-m-d'));
+        // Kept: legacy school not in the directory, status, Google key and submission time.
+        $this->assertSame('INHS', $request->school);
+        $this->assertSame('Pending', $request->status);
+        $this->assertSame('source-key', $request->google_source_key);
+        $this->assertSame('2026-10-21 09:15:00', $request->submitted_at->format('Y-m-d H:i:s'));
+    }
+
+    public function test_edit_rejects_unknown_school_duplicate_name_and_non_pending_requests(): void
+    {
+        Position::factory()->create(['name' => 'Teacher I']);
+        $request = $this->pendingRequest();
+        $this->pendingRequest(['first_name' => 'Maria', 'middle_name' => '', 'google_source_key' => null]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->patch(route('requests.update', $request), $this->editPayload(['school' => 'Unknown School']))
+            ->assertSessionHasErrors('school');
+        $this->actingAs($user)->patch(route('requests.update', $request), $this->editPayload(['first_name' => 'Maria', 'middle_name' => '']))
+            ->assertSessionHasErrors('first_name');
+
+        $request->update(['status' => 'Processing']);
+        $this->actingAs($user)->patch(route('requests.update', $request), $this->editPayload())
+            ->assertSessionHasErrors('request');
+        $this->assertSame('juan@example.com', $request->fresh()->email);
     }
 }

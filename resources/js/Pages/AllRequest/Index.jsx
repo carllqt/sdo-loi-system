@@ -1,24 +1,23 @@
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
-import { Head, usePage } from "@inertiajs/react";
-import {
-    CheckCircle2,
-    Clock3,
-    FolderOpen,
-    Layers3,
-    Settings2,
-} from "lucide-react";
-
+import { Head, Link, usePage } from "@inertiajs/react";
+import { ArrowUpRight, CheckCircle2, ClipboardList, FolderOpen, Layers3, Settings2 } from "lucide-react";
+import PageHeader from "@/Components/PageHeader";
 import AllRequestTable from "./Partials/AllRequestTable";
 
 const statCards = [
-    { key: "all", label: "Total Requests", subtitle: "Updated just now", icon: FolderOpen, color: "text-slate-700", iconClass: "bg-slate-100 text-slate-700" },
-    { key: "requested", label: "Requested / Pending", subtitle: "Awaiting initial review", icon: Clock3, color: "text-amber-600", iconClass: "bg-amber-50 text-amber-600" },
-    { key: "processing", label: "In Processing", subtitle: "Under evaluation", icon: Settings2, color: "text-blue-600", iconClass: "bg-blue-50 text-blue-600" },
-    { key: "completed", label: "Completed", subtitle: "Approved & Signed", icon: CheckCircle2, color: "text-emerald-600", iconClass: "bg-emerald-50 text-emerald-600" },
+    { key: "all", label: "Total requests", hint: "All letters of intent", icon: FolderOpen, href: null,
+      tile: "from-indigo-500 to-violet-600 shadow-indigo-500/30", tint: "from-indigo-50", bar: "bg-indigo-500" },
+    { key: "requested", label: "Requested", hint: "Waiting for review", icon: ClipboardList, href: "requests.requested",
+      tile: "from-amber-400 to-orange-500 shadow-orange-500/30", tint: "from-amber-50", bar: "bg-amber-500" },
+    { key: "processing", label: "Processing", hint: "Being prepared", icon: Settings2, href: "requests.processing",
+      tile: "from-sky-500 to-blue-600 shadow-blue-500/30", tint: "from-sky-50", bar: "bg-sky-500" },
+    { key: "completed", label: "Completed", hint: "Released to employee", icon: CheckCircle2, href: "requests.completed",
+      tile: "from-emerald-500 to-teal-600 shadow-emerald-500/30", tint: "from-emerald-50", bar: "bg-emerald-500" },
 ];
 
-const Index = ({ requests }) => {
+export default function Index({ requests }) {
     const { requestCounts = {} } = usePage().props;
+    const total = requestCounts.all || 0;
 
     return (
         <AuthenticatedLayout
@@ -29,41 +28,53 @@ const Index = ({ requests }) => {
             }}
         >
             <Head title="All LOI Requests" />
-            <section className="space-y-5 p-1 sm:p-2">
+            <section className="space-y-5">
+                <PageHeader
+                    icon={Layers3}
+                    accent="indigo"
+                    eyebrow="Overview"
+                    title="All LOI Requests"
+                    description="Every teacher letter of intent across schools, from request to release."
+                />
+
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    {statCards.map(({ key, label, subtitle, icon: Icon, color, iconClass }) => (
-                        <div key={key} className="group rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
-                            <div className="flex items-start justify-between gap-3">
-                                <div>
-                                    <p className={`text-sm font-medium uppercase tracking-wide ${color}`}>{label}</p>
-                                    <p className="mt-2 text-3xl font-semibold tracking-tight">{requestCounts[key] ?? 0}</p>
-                                    <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
+                    {statCards.map(({ key, label, hint, icon: Icon, href, tile, tint, bar }) => {
+                        const value = requestCounts[key] ?? 0;
+                        const share = key === "all" || !total ? 100 : Math.round((value / total) * 100);
+                        const body = (
+                            <>
+                                <div className="flex items-start justify-between gap-3">
+                                    <div>
+                                        <p className="text-[0.72rem] font-bold uppercase tracking-[0.12em] text-slate-500">{label}</p>
+                                        <p className="mt-1.5 text-3xl font-extrabold tracking-tight text-slate-900 tabular-nums">{value}</p>
+                                    </div>
+                                    <div className={`flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-lg ${tile}`}>
+                                        <Icon className="size-5" aria-hidden="true" />
+                                    </div>
                                 </div>
-                                <div className={`flex size-14 items-center justify-center rounded-2xl ${iconClass}`}>
-                                    <Icon className="size-7 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6" />
+                                <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-200/70">
+                                    <div className={`h-full rounded-full ${bar}`} style={{ width: `${share}%` }} />
                                 </div>
-                            </div>
-                        </div>
-                    ))}
+                                <p className="mt-2 flex items-center justify-between text-[0.75rem] text-slate-500">
+                                    <span>{hint}</span>
+                                    {key !== "all" && <span className="font-semibold text-slate-700">{share}%</span>}
+                                </p>
+                                {href && (
+                                    <ArrowUpRight className="absolute right-3 bottom-3 size-4 text-slate-300 opacity-0 transition group-hover:opacity-100" aria-hidden="true" />
+                                )}
+                            </>
+                        );
+                        const className = `group relative block rounded-2xl border border-white bg-gradient-to-br ${tint} to-white p-5 shadow-sm ring-1 ring-slate-200/70 transition hover:-translate-y-0.5 hover:shadow-lg`;
+                        return href ? (
+                            <Link key={key} href={route(href)} className={className}>{body}</Link>
+                        ) : (
+                            <div key={key} className={className}>{body}</div>
+                        );
+                    })}
                 </div>
 
-                <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                    <div className="flex flex-col gap-4 border-b p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-                        <div className="flex items-start gap-3">
-                            <div className="group flex size-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                                <Layers3 className="size-5 transition-transform duration-200 group-hover:rotate-12 group-hover:scale-110" />
-                            </div>
-                            <div>
-                                <h1 className="text-xl font-semibold tracking-tight">All LOI Requests</h1>
-                                <p className="mt-1 text-sm text-muted-foreground">Manage teacher Letters of Intent across schools.</p>
-                            </div>
-                        </div>
-                    </div>
-                    <AllRequestTable requests={requests} embedded />
-                </div>
+                <AllRequestTable requests={requests} />
             </section>
         </AuthenticatedLayout>
     );
-};
-
-export default Index;
+}

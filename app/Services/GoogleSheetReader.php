@@ -55,10 +55,62 @@ class GoogleSheetReader
             while (($row = fgetcsv($stream, 0, ',', '"', '')) !== false) {
                 $rows[] = $row;
             }
-            return $rows;
         } finally {
             fclose($stream);
         }
+
+        // CSV dates follow the Sheet's display locale (day/month order can change).
+        // Replace them with locale-independent values from Google's JSON endpoint.
+        $dates = $this->publicDateValues($id, $tab);
+        foreach ($rows as $index => $row) {
+            if ($index === 0) {
+                continue;
+            }
+            foreach ($row as $column => $value) {
+                if (isset($dates[$value])) {
+                    $rows[$index][$column] = $dates[$value];
+                }
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * Map each displayed date/time text to Y-m-d H:i:s, using the Sheet's own date values.
+     * Returns an empty map if the endpoint is unavailable; the configured format is used then.
+     */
+    private function publicDateValues(string $id, string $tab): array
+    {
+        try {
+            $response = $this->client()->get("https://docs.google.com/spreadsheets/d/{$id}/gviz/tq", array_filter([
+                'tqx' => 'out:json', 'headers' => 1, 'gid' => $tab,
+            ], fn ($value) => $value !== ''));
+            if (!$response->successful() || !preg_match('/setResponse\((.*)\);?\s*$/s', $response->body(), $match)) {
+                return [];
+            }
+            $table = json_decode($match[1], true, flags: JSON_THROW_ON_ERROR)['table'] ?? [];
+        } catch (Throwable) {
+            return [];
+        }
+
+        $dateColumns = [];
+        foreach ($table['cols'] ?? [] as $index => $column) {
+            if (in_array($column['type'] ?? '', ['datetime', 'date'], true)) {
+                $dateColumns[] = $index;
+            }
+        }
+        $dates = [];
+        foreach ($table['rows'] ?? [] as $row) {
+            foreach ($dateColumns as $index) {
+                $cell = $row['c'][$index] ?? null;
+                if (isset($cell['f'], $cell['v']) && preg_match('/^Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?/', (string) $cell['v'], $part)) {
+                    // Google months are zero-based.
+                    $dates[$cell['f']] = sprintf('%04d-%02d-%02d %02d:%02d:%02d',
+                        $part[1], $part[2] + 1, $part[3], $part[4] ?? 0, $part[5] ?? 0, $part[6] ?? 0);
+                }
+            }
+        }
+        return $dates;
     }
 
     protected function authorizedClient(): PendingRequest

@@ -97,6 +97,18 @@ class GoogleSheetRequestImporter
                     continue;
                 }
 
+                // Keep the submission key for compatibility with previously imported rows.
+                $sourceKey = hash('sha256', json_encode([
+                    config('google-sheets.spreadsheet_id'), (string) config('google-sheets.sheet_id'),
+                    $timestamp->format('Y-m-d H:i:s'),
+                    Str::lower(Str::squish($data['first_name'])),
+                    Str::lower(Str::squish($data['last_name'])),
+                ], JSON_THROW_ON_ERROR));
+                $submittedAt = $timestamp->format('Y-m-d H:i:s');
+                // Fill the exact submission time on requests imported before it was stored.
+                LoiRequest::query()->where('google_source_key', $sourceKey)->whereNull('submitted_at')
+                    ->update(['submitted_at' => $submittedAt]);
+
                 $employeeKey = $this->identity->key($data);
                 if (isset($employees[$employeeKey])) {
                     $matches = $employees[$employeeKey];
@@ -110,17 +122,11 @@ class GoogleSheetRequestImporter
                     continue;
                 }
 
-                // Keep the submission key for compatibility with previously imported rows.
-                $sourceKey = hash('sha256', json_encode([
-                    config('google-sheets.spreadsheet_id'), (string) config('google-sheets.sheet_id'),
-                    $timestamp->format('Y-m-d H:i:s'),
-                    Str::lower(Str::squish($data['first_name'])),
-                    Str::lower(Str::squish($data['last_name'])),
-                ], JSON_THROW_ON_ERROR));
                 $request = LoiRequest::firstOrCreate(['google_source_key' => $sourceKey], [
                     ...$data,
                     'status' => 'Pending',
                     'request_date' => $timestamp->format('Y-m-d'),
+                    'submitted_at' => $submittedAt,
                 ]);
                 $result[$request->wasRecentlyCreated ? 'imported' : 'skipped']++;
                 if (!$request->wasRecentlyCreated && !$request->gender) {

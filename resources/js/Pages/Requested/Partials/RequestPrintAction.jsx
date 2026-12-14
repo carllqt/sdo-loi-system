@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { FileText, Printer } from "lucide-react";
+import { FileText, LoaderCircle, Printer } from "lucide-react";
 import { Button } from "@/Components/ui/button";
 import { formatName } from "@/Pages/utils";
 import { useToast } from "@/Components/ToastContext";
@@ -9,6 +9,7 @@ export default function RequestPrintAction({ request }) {
     const busyRef = useRef(false);
     const printCleanupRef = useRef(null);
     const [creatingPdf, setCreatingPdf] = useState(false);
+    const [mode, setMode] = useState(null);
     const toast = useToast();
     const title = `LOI - ${formatName(request)}`;
 
@@ -75,6 +76,7 @@ export default function RequestPrintAction({ request }) {
         }
         busyRef.current = true;
         setCreatingPdf(true);
+        setMode(printImmediately ? "print" : "view");
         let url;
 
         try {
@@ -111,25 +113,25 @@ export default function RequestPrintAction({ request }) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hover:text-foreground"
+                className="rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
                 aria-label={`Print LOI for ${formatName(request)}`}
-                title={creatingPdf ? "Preparing document…" : "Print request letter"}
+                title={creatingPdf ? "Preparing document…" : "Print LOI"}
                 disabled={creatingPdf}
                 onClick={() => openDocument(true)}
             >
-                <Printer className="size-4" />
+                {creatingPdf && mode === "print" ? <LoaderCircle className="size-4 animate-spin" /> : <Printer className="size-4" />}
             </Button>
             <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="text-sky-700 hover:text-sky-800"
+                className="rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 hover:text-rose-700"
                 aria-label={`View LOI PDF for ${formatName(request)}`}
-                title={creatingPdf ? "Preparing document…" : "Open LOI PDF in a new tab"}
+                title={creatingPdf ? "Preparing document…" : "View LOI as PDF (new tab)"}
                 disabled={creatingPdf}
                 onClick={() => openDocument(false)}
             >
-                <FileText className="size-4" />
+                {creatingPdf && mode === "view" ? <LoaderCircle className="size-4 animate-spin" /> : <FileText className="size-4" />}
             </Button>
         </>
     );

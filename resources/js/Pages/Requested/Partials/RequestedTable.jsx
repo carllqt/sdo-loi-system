@@ -1,119 +1,81 @@
 import { useState } from "react";
-import { router } from "@inertiajs/react";
-import {
-    ArrowRight,
-    BriefcaseBusiness,
-    CalendarDays,
-    GraduationCap,
-    Mail,
-    UserRound,
-    LoaderCircle,
-} from "lucide-react";
-
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from "@/components/ui/table";
+import { ArrowRight, LoaderCircle, PencilLine } from "lucide-react";
 import { Button } from "@/Components/ui/button";
-import TablePagination from "@/Components/TablePagination";
-import { useToast } from "@/Components/ToastContext";
-import { formatName, formatDate, maskEmail } from "@/Pages/utils";
+import RequestsTable from "@/Components/RequestsTable";
+import { ConfirmDialog, RequestSummary, actionButton, useRequestAction } from "@/Components/RequestActionDialog";
+import { formatName } from "@/Pages/utils";
 import RequestPrintAction from "./RequestPrintAction";
+import RequestFormDialog from "./RequestFormDialog";
 
-const columnIcons = {
-    Name: UserRound,
-    Position: BriefcaseBusiness,
-    School: GraduationCap,
-    Email: Mail,
-    "Request Date": CalendarDays,
-};
-
-export default function RequestedTable({ requests }) {
-    const [processingId, setProcessingId] = useState(null);
-    const toast = useToast();
-
-    const moveToProcessing = (request) => {
-        setProcessingId(request.id);
-
-        router.patch(route("requests.process", request.id), {}, {
-            preserveScroll: true,
-            onSuccess: () => {
-                toast.success("Request moved to Processing", {
-                    description: `${formatName(request)} now appears in the Processing module.`,
-                });
-            },
-            onError: () => {
-                toast.error("Could not move request to Processing");
-            },
-            onFinish: () => setProcessingId(null),
-        });
-    };
+export default function RequestedTable({ requests, positions = [], schools = [] }) {
+    const [editing, setEditing] = useState(null);
+    const process = useRequestAction({
+        url: (request) => route("requests.process", request.id),
+        success: (request) => ({
+            title: "Moved to Processing",
+            description: `${formatName(request)} is now in the Processing queue.`,
+        }),
+        failure: (request, errors) => ({
+            title: "Could not move to Processing",
+            description: errors.request ?? "Refresh the page and try again.",
+        }),
+    });
 
     return (
-        <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-            <Table className="min-w-[800px]">
-                <TableHeader className="bg-muted/40">
-                    <TableRow>
-                        {Object.entries(columnIcons).map(([label, Icon]) => (
-                            <TableHead key={label} className="px-4 text-xs font-bold uppercase tracking-wide text-foreground">
-                                <span className="inline-flex items-center gap-2">
-                                    <Icon className="size-4 text-foreground" />
-                                    {label}
-                                </span>
-                            </TableHead>
-                        ))}
-                        <TableHead className="px-4 text-xs font-bold uppercase tracking-wide text-foreground">
-                            Actions
-                        </TableHead>
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                        {requests.data.length ? (
-                            requests.data.map((request) => (
-                                <TableRow key={request.id} className="group">
-                                    <TableCell className="px-4 py-3 font-medium">{formatName(request)}</TableCell>
-                                    <TableCell className="px-4 py-3 text-muted-foreground">{request.position}</TableCell>
-                                    <TableCell className="px-4 py-3 text-muted-foreground">{request.school}</TableCell>
-                                    <TableCell className="px-4 py-3 text-muted-foreground">{maskEmail(request.email)}</TableCell>
-                                    <TableCell className="px-4 py-3 text-muted-foreground">{formatDate(request.request_date)}</TableCell>
-                                    <TableCell className="px-4 py-3">
-                                        <div className="flex items-center gap-1">
-                                            <RequestPrintAction request={request} />
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="icon"
-                                                className="text-blue-700 hover:bg-blue-50 hover:text-blue-800"
-                                                aria-label={`Move ${formatName(request)} to Processing`}
-                                                title="Move to Processing"
-                                                disabled={processingId !== null}
-                                                onClick={() => moveToProcessing(request)}
-                                            >
-                                                {processingId === request.id ? (
-                                                    <LoaderCircle className="size-4 animate-spin" />
-                                                ) : (
-                                                    <ArrowRight className="size-4" />
-                                                )}
-                                            </Button>
-                                        </div>
-                                    </TableCell>
-                                </TableRow>
-                            ))
-                        ) : (
-                            <TableRow>
-                                <TableCell colSpan="6" className="h-32 text-center text-muted-foreground">
-                                    No LOI requests found.
-                                </TableCell>
-                            </TableRow>
-                        )}
-                </TableBody>
-            </Table>
+        <>
+            <RequestsTable
+                requests={requests}
+                emptyTitle="No pending requests"
+                emptyMessage="New requests appear here after you sync Google Forms or add one manually."
+                actions={(request) => (
+                    <>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 hover:text-amber-700"
+                            aria-label={`Edit request of ${formatName(request)}`}
+                            title="Edit details"
+                            disabled={process.busy}
+                            onClick={() => setEditing(request)}
+                        >
+                            <PencilLine className="size-4" />
+                        </Button>
+                        <RequestPrintAction request={request} />
+                        <Button
+                            type="button"
+                            className={`ml-1 ${actionButton.process}`}
+                            disabled={process.busy}
+                            onClick={() => process.ask(request)}
+                        >
+                            {process.loading && process.target?.id === request.id
+                                ? <LoaderCircle className="animate-spin" aria-hidden="true" />
+                                : <ArrowRight aria-hidden="true" />}
+                            Process
+                        </Button>
+                    </>
+                )}
+            />
 
-            <TablePagination requests={requests} />
-        </div>
+            <RequestFormDialog
+                open={editing !== null}
+                request={editing}
+                onClose={() => setEditing(null)}
+                positions={positions}
+                schools={schools}
+            />
+
+            <ConfirmDialog
+                {...process.dialogProps}
+                icon={ArrowRight}
+                tone="info"
+                title="Move to Processing?"
+                description="The request leaves the Requested queue and appears under Processing. You can still print the letter there."
+                confirmLabel="Move to Processing"
+                loadingLabel="Moving…"
+            >
+                {process.shown && <RequestSummary request={process.shown} from="Pending" to="Processing" />}
+            </ConfirmDialog>
+        </>
     );
 }

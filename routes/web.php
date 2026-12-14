@@ -18,6 +18,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/requested', [RequestedController::class, 'index'])->name('requests.requested');
     Route::post('/requested', [RequestedController::class, 'store'])->name('requests.store');
     Route::post('/requested/sync-google-sheet', [RequestedController::class, 'syncGoogleSheet'])->middleware('throttle:6,1')->name('requests.syncGoogleSheet');
+    Route::patch('/requested/{loiRequest}', [RequestedController::class, 'update'])->name('requests.update');
     Route::patch('/requested/{loiRequest}/process', [RequestedController::class, 'moveToProcessing'])->name('requests.process');
     Route::get('/processing', [ProcessingController::class, 'index'])->name('requests.processing');
     Route::patch('/processing/{loiRequest}/complete', [ProcessingController::class, 'moveToCompleted'])->name('requests.complete');

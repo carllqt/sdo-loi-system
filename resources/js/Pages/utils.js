@@ -16,7 +16,9 @@ export function maskEmail(email) {
 export function formatDate(date) {
     if (!date) return "—";
 
-    const parsedDate = new Date(date);
+    // A plain YYYY-MM-DD is a calendar date: read it as local, not UTC midnight.
+    const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    const parsedDate = plain ? new Date(plain[1], plain[2] - 1, plain[3]) : new Date(date);
 
     if (Number.isNaN(parsedDate.getTime())) {
         return "—";
@@ -29,13 +31,31 @@ export function formatDate(date) {
     }).format(parsedDate);
 }
 
-export function statusClasses(status) {
-    switch (status) {
-        case "Completed":
-            return "bg-emerald-100 text-emerald-800";
-        case "Processing":
-            return "bg-blue-100 text-blue-800";
-        default:
-            return "bg-amber-100 text-amber-800";
-    }
+export function formatTime(dateTime) {
+    if (!dateTime) return "";
+
+    const parsedDate = new Date(dateTime);
+    if (Number.isNaN(parsedDate.getTime())) return "";
+
+    return new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        hour: "numeric",
+        minute: "2-digit",
+    }).format(parsedDate);
+}
+
+export function formatDateTime(dateTime) {
+    if (!dateTime) return "—";
+
+    const parsedDate = new Date(dateTime);
+    if (Number.isNaN(parsedDate.getTime())) return "—";
+
+    return new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit",
+    }).format(parsedDate);
 }

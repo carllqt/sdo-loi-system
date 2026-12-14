@@ -48,7 +48,7 @@ export default {
                 },
             },
             fontFamily: {
-                sans: ['Figtree', ...defaultTheme.fontFamily.sans],
+                sans: ['"Plus Jakarta Sans Variable"', ...defaultTheme.fontFamily.sans],
             },
         },
     },

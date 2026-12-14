@@ -19,10 +19,15 @@ class EmployeeRequestIdentity
         ], JSON_THROW_ON_ERROR);
     }
 
-    public function existingKeys(): array
+    /** Name keys of all requests, optionally leaving one request out (when editing it). */
+    public function existingKeys(?int $exceptId = null): array
     {
         $keys = [];
-        foreach (LoiRequest::query()->select(['first_name', 'middle_name', 'last_name'])->cursor() as $request) {
+        $query = LoiRequest::query()->select(['first_name', 'middle_name', 'last_name']);
+        if ($exceptId !== null) {
+            $query->whereKeyNot($exceptId);
+        }
+        foreach ($query->cursor() as $request) {
             $keys[$this->key($request->getAttributes())] = true;
         }
         return $keys;

@@ -1,162 +1,103 @@
-import { useState } from "react";
-import { router } from "@inertiajs/react";
-import {
-    Check,
-    BriefcaseBusiness,
-    CalendarDays,
-    Clock3,
-    GraduationCap,
-    Mail,
-    UserRound,
-} from "lucide-react";
-
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from "@/components/ui/table";
+import { Check, LoaderCircle, Mail } from "lucide-react";
 import { Button } from "@/Components/ui/button";
-import TablePagination from "@/Components/TablePagination";
-import ProcessedEmailStatus from "@/Components/ProcessedEmailStatus";
-import { useToast } from "@/Components/ToastContext";
-import { formatName, formatDate, maskEmail, statusClasses } from "@/Pages/utils";
-
-const columnIcons = {
-    Name: UserRound,
-    Position: BriefcaseBusiness,
-    School: GraduationCap,
-    Email: Mail,
-    Status: Clock3,
-    "Request Date": CalendarDays,
-};
+import RequestsTable from "@/Components/RequestsTable";
+import { NotificationBadge } from "@/Components/StatusBadge";
+import { ConfirmDialog, RequestSummary, actionButton, useRequestAction } from "@/Components/RequestActionDialog";
+import RequestPrintAction from "@/Pages/Requested/Partials/RequestPrintAction";
+import { formatName } from "@/Pages/utils";
 
 export default function ProcessingTable({ requests }) {
-    const [completingId, setCompletingId] = useState(null);
-    const [sendingEmailId, setSendingEmailId] = useState(null);
-    const toast = useToast();
-
-    const moveToCompleted = (request) => {
-        setCompletingId(request.id);
-
-        router.patch(route("requests.complete", request.id), {}, {
-            preserveScroll: true,
-            onSuccess: () => {
-                toast.success("Request moved to Completed", {
-                    description: `${formatName(request)} now appears in the Completed module.`,
-                });
-            },
-            onError: (errors) => {
-                toast.error("Could not move request to Completed", {
-                    description: errors.request ?? "Refresh the page and try again.",
-                });
-            },
-            onFinish: () => setCompletingId(null),
-        });
-    };
-
-    const sendProcessedEmail = (request) => {
-        setSendingEmailId(request.id);
-
-        router.post(route("requests.notifyProcessed", request.id), {}, {
-            preserveScroll: true,
-            onSuccess: () => {
-                toast.success("Notification submitted", {
-                    description: `The email service accepted the notice for ${formatName(request)}. Delivery may take a moment.`,
-                });
-            },
-            onError: (errors) => {
-                toast.error(errors.email_title ?? "Could not send notification email", {
-                    description: errors.email ?? "An unexpected error occurred. Refresh the page and try again.",
-                });
-            },
-            onFinish: () => setSendingEmailId(null),
-        });
-    };
+    const notify = useRequestAction({
+        method: "post",
+        url: (request) => route("requests.notifyProcessed", request.id),
+        errorKey: "email",
+        success: (request) => ({
+            title: "Notification email sent",
+            description: `The email service accepted the notice for ${formatName(request)}. Delivery may take a moment.`,
+        }),
+        failure: (request, errors) => ({
+            title: errors.email_title ?? "Could not send the email",
+            description: errors.email ?? "An unexpected error occurred. Refresh the page and try again.",
+        }),
+    });
+    const complete = useRequestAction({
+        url: (request) => route("requests.complete", request.id),
+        success: (request) => ({
+            title: "Marked as Completed",
+            description: `${formatName(request)} is now in the Completed list.`,
+        }),
+        failure: (request, errors) => ({
+            title: "Could not mark as Completed",
+            description: errors.request ?? "Refresh the page and try again.",
+        }),
+    });
+    const busy = notify.busy || complete.busy;
+    const spinning = (action, request) => action.loading && action.target?.id === request.id;
 
     return (
-        <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-            <Table className="min-w-[800px]">
-                <TableHeader className="bg-muted/40">
-                    <TableRow>
-                        {Object.entries(columnIcons).map(([label, Icon]) => (
-                            <TableHead key={label} className="px-4 text-xs font-bold uppercase tracking-wide text-foreground">
-                                <span className="inline-flex items-center gap-2">
-                                    <Icon className="size-4 text-foreground" />
-                                    {label}
-                                </span>
-                            </TableHead>
-                        ))}
-                        <TableHead className="px-4 text-xs font-bold uppercase tracking-wide text-foreground">
-                            Actions
-                        </TableHead>
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                        {requests.data.length ? (
-                            requests.data.map((request) => (
-                                <TableRow key={request.id} className="group">
-                                    <TableCell className="px-4 py-3 font-medium">{formatName(request)}</TableCell>
-                                    <TableCell className="px-4 py-3 text-muted-foreground">{request.position}</TableCell>
-                                    <TableCell className="px-4 py-3 text-muted-foreground">{request.school}</TableCell>
-                                    <TableCell className="px-4 py-3 text-muted-foreground">{maskEmail(request.email)}</TableCell>
-                                    <TableCell className="px-4 py-3">
-                                        <div className="flex items-center gap-1.5">
-                                            <span
-                                                role="img"
-                                                aria-label={request.status}
-                                                title={request.status}
-                                                className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full ${statusClasses(request.status)}`}
-                                            >
-                                                <Clock3 className="size-3.5" aria-hidden="true" />
-                                            </span>
-                                            <ProcessedEmailStatus sentAt={request.processed_email_sent_at} />
-                                        </div>
-                                    </TableCell>
-                                    <TableCell className="px-4 py-3 text-muted-foreground">{formatDate(request.request_date)}</TableCell>
-                                    <TableCell className="px-4 py-3">
-                                        <div className="flex items-center gap-1">
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="icon"
-                                                className="text-sky-700 hover:bg-sky-50 hover:text-sky-800"
-                                                aria-label={`Send processed-documents email to ${formatName(request)}`}
-                                                title="Send processed-documents email"
-                                                disabled={sendingEmailId !== null || completingId !== null}
-                                                onClick={() => sendProcessedEmail(request)}
-                                            >
-                                                <Mail className="size-4" />
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="icon"
-                                                className="text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
-                                                aria-label={`Move ${formatName(request)} to Completed`}
-                                                title={request.processed_email_sent_at ? "Move to Completed" : "Send the notification email first"}
-                                                disabled={!request.processed_email_sent_at || completingId !== null || sendingEmailId !== null}
-                                                onClick={() => moveToCompleted(request)}
-                                            >
-                                                <Check className="size-4" />
-                                            </Button>
-                                        </div>
-                                    </TableCell>
-                                </TableRow>
-                            ))
-                        ) : (
-                            <TableRow>
-                                <TableCell colSpan="7" className="h-32 text-center text-muted-foreground">
-                                    No LOI requests found.
-                                </TableCell>
-                            </TableRow>
-                        )}
-                </TableBody>
-            </Table>
+        <>
+            <RequestsTable
+                requests={requests}
+                emptyTitle="Nothing in processing"
+                emptyMessage="Move a request here from Requested to start processing it."
+                extraColumns={[{ label: "Notification", cell: (request) => <NotificationBadge sentAt={request.processed_email_sent_at} /> }]}
+                actions={(request) => (
+                    <>
+                        <RequestPrintAction request={request} />
+                        <Button
+                            type="button"
+                            className={`ml-1 ${request.processed_email_sent_at ? actionButton.resend : actionButton.notify}`}
+                            title={request.processed_email_sent_at ? "Send the notification email again" : "Email the employee that the documents are processed"}
+                            disabled={busy}
+                            onClick={() => notify.ask(request)}
+                        >
+                            {spinning(notify, request) ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Mail aria-hidden="true" />}
+                            {request.processed_email_sent_at ? "Resend" : "Notify"}
+                        </Button>
+                        <Button
+                            type="button"
+                            className={actionButton.complete}
+                            title={request.processed_email_sent_at ? "Mark as Completed" : "Send the notification email first"}
+                            disabled={busy || !request.processed_email_sent_at}
+                            onClick={() => complete.ask(request)}
+                        >
+                            {spinning(complete, request) ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+                            Complete
+                        </Button>
+                    </>
+                )}
+            />
 
-            <TablePagination requests={requests} />
-        </div>
+            <ConfirmDialog
+                {...notify.dialogProps}
+                icon={Mail}
+                tone="info"
+                title={notify.shown?.processed_email_sent_at ? "Send the email again?" : "Send notification email?"}
+                description="The employee is told that their LOI documents are processed. Check the address before sending."
+                confirmLabel="Send email"
+                loadingLabel="Sending…"
+            >
+                {notify.shown && (
+                    <RequestSummary request={notify.shown}>
+                        <p className="mt-3 flex items-center gap-2 break-all text-sm">
+                            <Mail className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            {notify.shown.email || <span className="text-destructive">No email address on file</span>}
+                        </p>
+                    </RequestSummary>
+                )}
+            </ConfirmDialog>
+
+            <ConfirmDialog
+                {...complete.dialogProps}
+                icon={Check}
+                tone="success"
+                title="Mark as Completed?"
+                description="Use this once the documents have been released. The request moves to the Completed list."
+                confirmLabel="Mark as Completed"
+                loadingLabel="Completing…"
+            >
+                {complete.shown && <RequestSummary request={complete.shown} from="Processing" to="Completed" />}
+            </ConfirmDialog>
+        </>
     );
 }
